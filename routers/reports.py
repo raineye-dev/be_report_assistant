@@ -19,6 +19,9 @@ from services.report import (
     EmbedReportResponse,
     UploadReportResponse,
     RegenerateStartResponse,
+    GeneratedReportTemporaryRequest,
+    GeneratedReportConfirmRequest,
+    GeneratedReportSaveResponse,
     generate_background,
     generate_report,
     generate_start,
@@ -26,7 +29,9 @@ from services.report import (
     regenerate_start,
     search_reports,
     embed_report_start,
-    upload_report
+    upload_report,
+    save_generated_report_temporary,
+    confirm_generated_report,
 )
 
 
@@ -41,13 +46,13 @@ router = APIRouter(
 # async def generate_background_endpoint(request: GenerateBackgroundRequest):
 #     """
 #     사업계획서 섹션 컨텐츠 생성 (단일 섹션)
-    
+
 #     **주요 기능:**
 #     - subsection_id 기반 동적 컨텐츠 생성
 #     - 참고 데이터(JSON) 기반 스타일 학습
 #     - GPT-5 모델 활용
 #     - HTML 형식 출력
-    
+
 #     **사용 예시:**
 #     ```json
 #     {
@@ -57,10 +62,10 @@ router = APIRouter(
 #         "subsection_name": "추진 배경 및 필요성"
 #     }
 #     ```
-    
+
 #     Args:
 #         request: 섹션 생성 요청 데이터
-        
+
 #     Returns:
 #         생성된 섹션 컨텐츠 및 메타데이터
 #     """
@@ -71,19 +76,19 @@ router = APIRouter(
 # async def generate_report_endpoint(request: GenerateReportRequest):
 #     """
 #     전체 사업계획서 자동 생성 (동기 처리)
-    
+
 #     **주요 기능:**
 #     - 모든 섹션 순차 생성
 #     - Supabase에 자동 저장
 #     - 진행 상황 실시간 반환
-    
+
 #     **주의:**
 #     - 동기 처리 방식으로 응답까지 시간이 소요됨
 #     - 빠른 응답이 필요한 경우 /generate/async 사용 권장
-    
+
 #     Args:
 #         request: 전체 보고서 생성 요청
-        
+
 #     Returns:
 #         생성 완료 상태 및 결과
 #     """
@@ -94,20 +99,20 @@ router = APIRouter(
 async def generate_async_endpoint(background_tasks: BackgroundTasks, request: GenerateReportRequest):
     """
     전체 사업계획서 생성 (백그라운드 비동기 처리)
-    
+
     **주요 기능:**
     - 즉시 성공 응답 반환
     - 백그라운드에서 보고서 생성
     - Supabase에서 진행 상황 확인 가능
-    
+
     **권장 사용 시나리오:**
     - 프론트엔드에서 빠른 응답 필요
     - 긴 작업 시간이 예상되는 경우
-    
+
     Args:
         background_tasks: FastAPI 백그라운드 태스크
         request: 전체 보고서 생성 요청
-        
+
     Returns:
         생성 시작 확인 메시지
     """
@@ -118,19 +123,19 @@ async def generate_async_endpoint(background_tasks: BackgroundTasks, request: Ge
 async def regenerate_endpoint(request: RegenerateRequest):
     """
     보고서 재생성 (백그라운드 비동기 처리)
-    
+
     **주요 기능:**
     - 즉시 성공 응답 반환
     - 백그라운드에서 보고서 재생성
     - Celery 태스크로 비동기 처리
-    
+
     **지원 분류:**
     - **자세히**: 내용 보강 (글자수 20% 증가)
     - **간결하게**: 핵심 요약 (글자수 20% 감소)
     - **윤문**: 문장 다듬기
     - **특허**: 관련 특허 검색 (2020년 이후)
     - **뉴스**: 최신 뉴스 검색
-    
+
     **사용 예시:**
     ```json
     {
@@ -138,13 +143,13 @@ async def regenerate_endpoint(request: RegenerateRequest):
         "contents": "원본 내용..."
     }
     ```
-    
+
     **작업 상태 조회:**
     - 반환된 task_id로 `/api/jobs/status/{task_id}` 엔드포인트를 통해 작업 상태 확인 가능
-    
+
     Args:
         request: 재생성 요청
-        
+
     Returns:
         재생성 시작 확인 메시지 및 task_id
     """
@@ -155,12 +160,12 @@ async def regenerate_endpoint(request: RegenerateRequest):
 async def search_reports_endpoint(request: SearchRequest):
     """
     보고서 유사도 검색
-    
+
     **주요 기능:**
     - 사업아이디어 기반 벡터 임베딩 생성
     - 분야번호별 유사도 검색
     - Top-K 결과 반환
-    
+
     **사용 예시:**
     ```json
     {
@@ -170,14 +175,24 @@ async def search_reports_endpoint(request: SearchRequest):
         "top_k": 5
     }
     ```
-    
+
     Args:
         request: 검색 요청
-        
+
     Returns:
         유사도 기준 정렬된 보고서 목록
     """
     return await search_reports(request)
+
+
+@router.post("/generated/temporary", response_model=GeneratedReportSaveResponse)
+async def save_generated_report_temporary_endpoint(request: GeneratedReportTemporaryRequest):
+    return await save_generated_report_temporary(request)
+
+
+@router.post("/generated/confirm", response_model=GeneratedReportSaveResponse)
+async def confirm_generated_report_endpoint(request: GeneratedReportConfirmRequest):
+    return await confirm_generated_report(request)
 
 
 @router.post("/embed", response_model=EmbedReportResponse)

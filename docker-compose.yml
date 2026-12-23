@@ -1,4 +1,4 @@
-version: '3.8'
+version: "3.8"
 
 services:
   redis:
@@ -13,16 +13,13 @@ services:
       interval: 5s
       timeout: 3s
       retries: 5
+    restart: unless-stopped
 
   app:
-    build:
-      context: .
-      dockerfile: Dockerfile
+    image: ${DOCKER_IMAGE:-yourusername/multimodal-rag:latest}
     container_name: multimodal-app
     ports:
       - "8000:8000"
-    env_file:
-      - .env
     environment:
       - OPENAI_API_KEY=${OPENAI_API_KEY}
       - SUPABASE_URL=${SUPABASE_URL}
@@ -40,14 +37,60 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
-  celery-worker:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    container_name: multimodal-celery-worker
-    command: sh -c "sleep 5 && celery -A celery_worker worker --loglevel=info -P gevent --concurrency=3 -Q report_generation,report_embedding,celery -n worker@%h"
-    env_file:
-      - .env
+  celery-worker-1:
+    image: ${DOCKER_IMAGE:-yourusername/multimodal-rag:latest}
+    container_name: multimodal-celery-worker-1
+    command:
+      [
+        "celery",
+        "-A",
+        "celery_worker",
+        "worker",
+        "--loglevel=info",
+        "-P",
+        "gevent",
+        "--concurrency=5",
+        "-Q",
+        "report_generation,report_embedding,celery",
+        "-n",
+        "worker1@%h",
+      ]
+    environment:
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - SUPABASE_URL=${SUPABASE_URL}
+      - SUPABASE_KEY=${SUPABASE_KEY}
+      - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID}
+      - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY}
+      - AWS_REGION=${AWS_REGION}
+      - S3_BUCKET_NAME=${S3_BUCKET_NAME}
+      - REDIS_URL=redis://redis:6379/0
+      - CELERY_POOL=gevent
+    volumes:
+      - ./data:/app/data
+      - ./logs:/app/logs
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  celery-worker-2:
+    image: ${DOCKER_IMAGE:-yourusername/multimodal-rag:latest}
+    container_name: multimodal-celery-worker-2
+    command:
+      [
+        "celery",
+        "-A",
+        "celery_worker",
+        "worker",
+        "--loglevel=info",
+        "-P",
+        "gevent",
+        "--concurrency=5",
+        "-Q",
+        "report_generation,report_embedding,celery",
+        "-n",
+        "worker2@%h",
+      ]
     environment:
       - OPENAI_API_KEY=${OPENAI_API_KEY}
       - SUPABASE_URL=${SUPABASE_URL}

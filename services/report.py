@@ -220,8 +220,26 @@ class UploadReportResponse(BaseModel):
     s3_url: Optional[str] = None
 
 
+class GeneratedReportTemporaryRequest(BaseModel):
+    """generated_report 임시 저장 요청 모델"""
+    report_id: str = Field(..., description="report_create 테이블의 uuid")
+    generated_report: Dict[str, Any] = Field(..., description="임시 generated_report 데이터")
+
+
+class GeneratedReportConfirmRequest(BaseModel):
+    """generated_report 확정 요청 모델"""
+    report_id: str = Field(..., description="report_create 테이블의 uuid")
+
+
+class GeneratedReportSaveResponse(BaseModel):
+    """generated_report 저장/확정 응답 모델"""
+    success: bool
+    message: str
+    report_id: str
+
+
 def generate_background_content(
-    business_idea: str, 
+    business_idea: str,
     core_value: str,
     json_file: str = "1.1.json",
     data_folder: Optional[Path] = None,
@@ -229,40 +247,40 @@ def generate_background_content(
 ) -> str:
     """
     OpenAI Responses API (GPT-5)를 사용하여 사업계획서 컨텐츠를 생성합니다.
-    
+
     Args:
         business_idea: 사업 아이디어
         core_value: 핵심 가치
         json_file: 참고할 JSON 파일명 (기본값: 1.1.json)
         data_folder: 데이터 폴더 경로 (지정되지 않으면 현재 디렉토리에서 검색)
         target_investment: 목표 투자금액 (예: 5억원, 10억원)
-    
+
     Returns:
         생성된 컨텐츠 텍스트
     """
-    
+
     subsection_id, subsection_name, reference_content = load_reference_data(json_file, data_folder)
 
     print(f"subsection_id: {subsection_id}")
     print(f"subsection_name: {subsection_name}")
     # print(f"reference_content: {reference_content}")
-    
-    
+
+
     if not subsection_name:
         subsection_name = "해당 섹션"
-    
+
     if reference_content:
         if len(reference_content) > 1500:
             reference_content = reference_content[:1500] + "..."
         reference_example = f"\n[참고 예시]\n{reference_content}\n"
     else:
         reference_example = "[참고 예시를 로드할 수 없습니다]"
-    
+
     # 목표 투자금액 정보 추가
     investment_info = ""
     if target_investment:
         investment_info = f"\n목표 투자금액: {target_investment}"
-    
+
     user_prompt = f"""다음 사업 아이디어와 핵심 가치를 바탕으로 '{subsection_name}' 전체 내용을 작성해주세요.
 
 사업 아이디어: {business_idea}
@@ -281,30 +299,30 @@ def generate_background_content(
 - {subsection_name}에 부합하지 않는 내용은 제거
 {"- 목표 투자금액(" + target_investment + ")을 고려하여 사업 규모, 예산 계획, 투자 계획 등의 내용을 적절히 반영" if target_investment else ""}
 """
-    
+
     client = get_openai_client()
     print(f"요청시작")
     if not client:
         return "OpenAI API 키가 설정되지 않았습니다."
-    
+
     try:
         # 목표 투자금액에 따른 추가 지시사항
         additional_instructions = ""
         if target_investment:
             additional_instructions = f" 목표 투자금액({target_investment})을 고려하여 사업 규모, 예산 배분, 투자 계획의 타당성과 구체성을 강화하세요."
-        
+
         response = client.responses.create(
             model="gpt-5",
             reasoning={"effort": "medium"},
             instructions=f"당신은 정부 R&D 사업계획서 작성 전문가입니다. 기술적이고 전문적인 용어를 사용하며, 설득력 있는 내용을 작성합니다.{additional_instructions}",
             input=user_prompt
         )
-        
+
         content = response.output_text
         if content:
             return content.strip()
         return "컨텐츠가 생성되지 않았습니다."
-        
+
     except Exception as e:
         print(f"컨텐츠 생성 중 오류: {str(e)}")
         return f"컨텐츠 생성 중 오류: {str(e)}"
@@ -313,16 +331,16 @@ def generate_background_content(
 async def generate_background(request: GenerateBackgroundRequest):
     """
     사업 아이디어와 핵심 가치를 바탕으로 사업계획서 섹션 컨텐츠를 생성합니다.
-    
+
     Args:
         request: 사업 아이디어, 핵심 가치, subsection_id를 포함한 요청 데이터
-    
+
     Returns:
         섹션 정보와 생성된 컨텐츠 및 소요 시간을 포함한 응답
     """
-    
+
     start_time = time.time()
-    
+
     api_key = os.getenv("OPENAI_API_KEY")
     if not api_key:
         elapsed_time = time.time() - start_time
@@ -337,25 +355,25 @@ async def generate_background(request: GenerateBackgroundRequest):
             character_count=len(error_message),
             elapsed_time=elapsed_time
         )
-    
+
     json_file = f"{request.subsection_id}.json"
-    
+
     loaded_id, loaded_name, _ = load_reference_data(json_file)
-    
+
     final_subsection_name = loaded_name if loaded_name else request.subsection_name
-    
+
     content = generate_background_content(
         business_idea=request.business_idea,
         core_value=request.core_value,
         json_file=json_file,
         target_investment=request.target_investment
     )
-    
+
     elapsed_time = time.time() - start_time
-    
+
     clean_content = remove_html_tags(content)
     character_count = len(clean_content)
-    
+
     response = GenerateBackgroundResponse(
         subsection_id=request.subsection_id,
         subsection_name=final_subsection_name,
@@ -366,7 +384,7 @@ async def generate_background(request: GenerateBackgroundRequest):
         character_count=character_count,
         elapsed_time=elapsed_time
     )
-    
+
     return response
 
 
@@ -486,12 +504,12 @@ def process_report_generation(request: GenerateReportRequest) -> GenerateReportR
 
             try:
                 supabase.table("report_sections").insert(section_record).execute()
-                
+
                 generated_sections.append(f"{subsection_id} {subsection_name}")
-                
+
                 print(f"✅ [{idx}/{len(json_files)}] 완료: {subsection_id} {subsection_name}")
                 print(f"   생성된 내용 길이: {character_count}자 (순수 텍스트)\n")
-                
+
             except Exception as e:
                 print(f"⚠️  report_sections 저장 실패 (계속 진행): {str(e)}")
                 continue
@@ -546,16 +564,16 @@ async def generate_start(background_tasks: BackgroundTasks, request: GenerateRep
     즉시 성공을 반환하고, 보고서 생성은 Celery 태스크로 실행합니다.
     """
     from tasks.report_tasks import generate_report_task
-    
+
     # Celery 태스크 실행
     task = generate_report_task.apply_async(
         args=[request.business_idea, request.core_value, request.file_name, request.report_id, request.target_investment],
         queue="report_generation"
     )
-    
+
     return GenerateStartResponse(
-        success=True, 
-        message=f"generation started (task_id: {task.id})", 
+        success=True,
+        message=f"generation started (task_id: {task.id})",
         report_id=request.report_id
     )
 
@@ -565,7 +583,7 @@ def process_report_regenerate(request: RegenerateRequest) -> dict:
     보고서 재생성 로직. 동기 함수로 구현하여 재사용합니다.
     """
     start_time = time.time()
-    
+
     print(f"\n{'='*60}")
     print(f"📝 보고서 재생성 요청")
     print(f"{'='*60}")
@@ -573,7 +591,7 @@ def process_report_regenerate(request: RegenerateRequest) -> dict:
     print(f"주제: {request.subject}")
     print(f"내용 길이: {len(request.contents) if request.contents else 0}자")
     print(f"{'='*60}\n")
-    
+
     client = get_openai_client()
     if not client:
         elapsed_seconds = time.time() - start_time
@@ -756,18 +774,93 @@ async def regenerate_start(request: RegenerateRequest):
     즉시 성공을 반환하고, 보고서 재생성은 Celery 태스크로 실행합니다.
     """
     from tasks.report_tasks import regenerate_report_task
-    
+
     # Celery 태스크 실행
     task = regenerate_report_task.apply_async(
         args=[request.classification, request.subject, request.contents],
         queue="report_generation"
     )
-    
+
     return RegenerateStartResponse(
-        success=True, 
-        message=f"regeneration started (task_id: {task.id})", 
+        success=True,
+        message=f"regeneration started (task_id: {task.id})",
         task_id=task.id
     )
+
+
+async def save_generated_report_temporary(request: GeneratedReportTemporaryRequest) -> GeneratedReportSaveResponse:
+    """regenerate 결과를 report_create.generated_report_temporary 컬럼에 임시 저장합니다."""
+    supabase = get_supabase_client()
+    if not supabase:
+        return GeneratedReportSaveResponse(
+            success=False,
+            message="SUPABASE_URL 또는 SUPABASE_KEY 환경변수가 설정되지 않았습니다.",
+            report_id=request.report_id
+        )
+
+    try:
+        supabase.table("report_create").update(
+            {"generated_report_temporary": request.generated_report}
+        ).eq("uuid", request.report_id).execute()
+
+        return GeneratedReportSaveResponse(
+            success=True,
+            message="generated_report_temporary가 성공적으로 저장되었습니다.",
+            report_id=request.report_id
+        )
+    except Exception as e:
+        return GeneratedReportSaveResponse(
+            success=False,
+            message=f"generated_report_temporary 저장 중 오류 발생: {str(e)}",
+            report_id=request.report_id
+        )
+
+
+async def confirm_generated_report(request: GeneratedReportConfirmRequest) -> GeneratedReportSaveResponse:
+    """report_create.generated_report_temporary 값을 generated_report로 확정 반영합니다."""
+    supabase = get_supabase_client()
+    if not supabase:
+        return GeneratedReportSaveResponse(
+            success=False,
+            message="SUPABASE_URL 또는 SUPABASE_KEY 환경변수가 설정되지 않았습니다.",
+            report_id=request.report_id
+        )
+
+    try:
+        response = supabase.table("report_create").select(
+            "generated_report_temporary"
+        ).eq("uuid", request.report_id).execute()
+
+        rows = getattr(response, "data", None)
+        temporary_value = None
+        if rows and isinstance(rows, list) and len(rows) > 0:
+            temporary_value = rows[0].get("generated_report_temporary")
+
+        if temporary_value is None:
+            return GeneratedReportSaveResponse(
+                success=False,
+                message="임시 generated_report_temporary 값이 없습니다.",
+                report_id=request.report_id
+            )
+
+        supabase.table("report_create").update(
+            {
+                "generated_report": temporary_value,
+                "generated_report_temporary": None,
+            }
+        ).eq("uuid", request.report_id).execute()
+
+        return GeneratedReportSaveResponse(
+            success=True,
+            message="generated_report가 임시 값으로 갱신되었습니다.",
+            report_id=request.report_id
+        )
+    except Exception as e:
+        return GeneratedReportSaveResponse(
+            success=False,
+            message=f"generated_report 확정 중 오류 발생: {str(e)}",
+            report_id=request.report_id
+        )
 
 
 def get_s3_client():
